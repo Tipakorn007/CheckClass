@@ -41,6 +41,22 @@ beforeAll(async () => {
 });
 
 describe("attendance", () => {
+  test("renders an error page if the session store fails", async () => {
+    class FailingStore extends session.MemoryStore {
+      fail = false;
+      get(sid: string, callback: (error?: unknown, session?: session.SessionData | null) => void) {
+        if (this.fail) return callback(new Error("Session store unavailable"));
+        return super.get(sid, callback);
+      }
+    }
+    const store = new FailingStore();
+    const testApp = createApp(pool, { secret: "test-secret-with-more-than-32-characters", secure: false, trustProxy: false, store });
+    const client = request.agent(testApp);
+    await client.get("/login").expect(200);
+    store.fail = true;
+    const response = await client.get("/login").expect(500);
+    expect(response.text).toContain("เกิดข้อผิดพลาดในระบบ");
+  });
   test("sets a secure session cookie behind a trusted HTTPS proxy", async () => {
     const proxiedApp = createApp(pool, { secret: "test-secret-with-more-than-32-characters", secure: true, trustProxy: true, store: new session.MemoryStore() });
     const response = await request(proxiedApp).get("/login").set("X-Forwarded-Proto", "https").expect(200);

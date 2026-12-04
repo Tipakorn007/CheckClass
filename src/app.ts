@@ -50,6 +50,13 @@ export function createApp(pool: Pool, options: Options) {
   app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], styleSrc: ["'self'"] } } }));
   app.use("/static", express.static(resolve("public", "static"), { maxAge: "1h" }));
   app.use(express.urlencoded({ extended: false, limit: "256kb" }));
+  app.use((_req, res, next) => {
+    res.locals.user = undefined;
+    res.locals.csrf = "";
+    res.locals.labels = labels;
+    res.set("Cache-Control", "no-store");
+    next();
+  });
   const PgStore = connectPgSimple(session);
   app.use(session({
     store: options.store ?? new PgStore({ pool, schemaName: "checkclass" }),
@@ -79,8 +86,6 @@ export function createApp(pool: Pool, options: Options) {
     if (!req.session.csrf) req.session.csrf = randomBytes(32).toString("hex");
     res.locals.csrf = req.session.csrf;
     res.locals.user = req.session.user;
-    res.locals.labels = labels;
-    res.set("Cache-Control", "no-store");
     next();
   });
   app.use((req, res, next) => {
