@@ -1,0 +1,101 @@
+import { beforeAll, describe, expect, test } from "bun:test";
+import { readFile } from "node:fs/promises";
+import bcrypt from "bcryptjs";
+import session from "express-session";
+import { DataType, newDb } from "pg-mem";
+import request from "supertest";
+import { createApp } from "../src/app";
+
+const db = newDb();
+db.public.registerFunction({
+  name: "to_char",
+  args: [DataType.timestamp, DataType.text],
+  returns: DataType.text,
+  implementation: (date: Date) => date.toISOString().slice(0, 10)
+});
+const Pg = db.adapters.createPg();
+const pool = new Pg.Pool();
+const app = createApp(pool, { secret: "test-secret-with-more-than-32-characters", secure: false, trustProxy: false, store: new session.MemoryStore() });
+
+async function token(agent: ReturnType<typeof request.agent>, url: string) {
+  const response = await agent.get(url).expect(200);
+  const match = response.text.match(/name="_csrf" value="([a-f0-9]+)"/);
+  if (!match?.[1]) throw new Error("Missing CSRF token");
+  return match[1];
+}
+async function login(username: string) {
+  const agent = request.agent(app);
+  const csrf = await token(agent, "/login");
+  await agent.post("/login").type("form").send({ _csrf: csrf, username, password: "password-for-test" }).expect(302);
+  return agent;
+}
+
+beforeAll(async () => {
+  await pool.query(await readFile("schema.sql", "utf8"));
+  const hash = await bcrypt.hash("password-for-test", 4);
+  await pool.query("INSERT INTO users (username, name, password_hash, role) VALUES ($1, $2, $3, $4), ($5, $6, $7, $8), ($9, $10, $11, $12)",
+    ["admin", "Admin", hash, "admin", "teacher1", "Teacher One", hash, "teacher", "teacher2", "Teacher Two", hash, "teacher"]);
+  await pool.query("INSERT INTO groups (name) VALUES ('Group A')");
+  await pool.query("INSERT INTO students (student_code, name, group_id) VALUES ('S1', 'Student One', 1), ('S2', 'Student Two', 1)");
+  await pool.query("INSERT INTO courses (name, term, group_id, teacher_id) VALUES ('Course A', '1/2569', 1, 2)");
+});
+
+describe("attendance", () => {
+  test("requires login, CSRF, and course ownership", async () => {
+    await request(app).get("/courses/1").expect(302);
+    const teacher = await login("teacher2");
+    await teacher.get("/courses/1?date=2026-12-01").expect(404);
+    await teacher.get("/courses/1/report.csv").expect(404);
+    await teacher.get("/admin").expect(403);
+    await teacher.post("/admin/groups").type("form").send({ name: "Invalid" }).expect(403);
+    const csrf = await token(teacher, "/");
+    await teacher.post("/admin/groups").type("form").send({ _csrf: csrf, name: "Invalid" }).expect(403);
+    await teacher.post("/courses/1/attendance").type("form").send({ _csrf: csrf, date: "2026-12-01" }).expect(404);
+  });
+  test("allows only administrators to add a group and create a teacher account", async () => {
+    const admin = await login("admin");
+    const csrf = await token(admin, "/admin");
+    await admin.post("/admin/groups").type("form").send({ _csrf: csrf, name: "Group B" }).expect(302);
+    await admin.post("/admin/teachers").type("form").send({ _csrf: csrf, name: "Another Teacher", username: "teacher3", password: "secure-password" }).expect(302);
+    expect((await pool.query("SELECT name FROM groups WHERE name = 'Group B'")).rows).toHaveLength(1);
+    expect((await pool.query("SELECT name FROM users WHERE username = 'teacher3'")).rows).toHaveLength(1);
+  });
+
+  test("validates complete attendance, records changes and requires a reason", async () => {
+    const teacher = await login("teacher1");
+    const csrf = await token(teacher, "/courses/1?date=2026-12-01");
+    const url = "/courses/1/attendance";
+    await teacher.post(url).type("form").send({ _csrf: csrf, date: "2026-12-01", status_1: "present" }).expect(400);
+    expect((await pool.query("SELECT * FROM attendance")).rows).toHaveLength(0);
+    await teacher.post(url).type("form").send({ _csrf: csrf, date: "2026-12-01", status_1: "present", status_2: "absent" }).expect(302);
+    expect((await pool.query("SELECT * FROM attendance_audit")).rows).toHaveLength(2);
+    await teacher.post(url).type("form").send({ _csrf: csrf, date: "2026-12-01", status_1: "late", status_2: "absent" }).expect(400);
+    expect((await pool.query("SELECT status FROM attendance WHERE student_id = 1")).rows[0].status).toBe("present");
+    await teacher.post(url).type("form").send({ _csrf: csrf, date: "2026-12-01", status_1: "late", status_2: "absent", reason: "Correction" }).expect(302);
+    const audit = await pool.query("SELECT old_status, new_status, reason FROM attendance_audit WHERE old_status IS NOT NULL");
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0]).toMatchObject({ old_status: "present", new_status: "late", reason: "Correction" });
+    const report = await teacher.get("/courses/1/report.csv").expect(200);
+    expect(report.text).toContain("2026-12-01");
+    expect(report.text).toContain("Student One");
+    expect(report.text).toContain("สาย");
+    const page = await teacher.get("/courses/1?date=2026-12-01").expect(200);
+    expect(page.text).toContain("Correction");
+  });
+  test("escapes spreadsheet formulas in CSV output", async () => {
+    await pool.query("UPDATE students SET name = '=1+1' WHERE id = 1");
+    const teacher = await login("teacher1");
+    const report = await teacher.get("/courses/1/report.csv").expect(200);
+    expect(report.text).toContain("\"'=1+1\"");
+  });
+  test("changes password only after verifying the current password", async () => {
+    const teacher = await login("teacher2");
+    const csrf = await token(teacher, "/password");
+    await teacher.post("/password").type("form").send({ _csrf: csrf, current_password: "wrong", new_password: "new-password-123", confirm_password: "new-password-123" }).expect(400);
+    await teacher.post("/password").type("form").send({ _csrf: csrf, current_password: "password-for-test", new_password: "new-password-123", confirm_password: "new-password-123" }).expect(302);
+    const another = request.agent(app);
+    const loginToken = await token(another, "/login");
+    await another.post("/login").type("form").send({ _csrf: loginToken, username: "teacher2", password: "password-for-test" }).expect(401);
+    await another.post("/login").type("form").send({ _csrf: loginToken, username: "teacher2", password: "new-password-123" }).expect(302);
+  });
+});
