@@ -291,8 +291,9 @@ export function createApp(pool: Pool, options: Options) {
     res.type("text/csv").attachment(`attendance-${course.id}.csv`).send("\uFEFF" + lines.join("\r\n"));
   });
   app.use((_req, res) => res.status(404).render("error", { message: "ไม่พบหน้าที่ต้องการ" }));
-  app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((error: unknown, _req: Request, res: Response, next: NextFunction) => {
     console.error(error);
+    if (res.headersSent) return next(error);
     const code = typeof error === "object" && error !== null && "code" in error ? error.code : "";
     if (code === "23505") return res.status(409).render("error", { message: "ข้อมูลนี้มีอยู่แล้ว กรุณาตรวจสอบและลองใหม่" });
     if (code === "23503") return res.status(400).render("error", { message: "ไม่พบข้อมูลที่เลือก กรุณาตรวจสอบและลองใหม่" });
