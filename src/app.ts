@@ -14,6 +14,7 @@ declare module "express-session" {
   interface SessionData {
     user?: User;
     csrf?: string;
+    notice?: { message: string; path: string };
   }
 }
 
@@ -50,10 +51,12 @@ export function createApp(pool: Pool, options: Options) {
   app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], styleSrc: ["'self'"] } } }));
   app.use("/static", express.static(resolve("public", "static"), { maxAge: "1h" }));
   app.use(express.urlencoded({ extended: false, limit: "256kb" }));
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.locals.user = undefined;
     res.locals.csrf = "";
     res.locals.labels = labels;
+    res.locals.currentPath = req.path;
+    res.locals.notice = undefined;
     res.set("Cache-Control", "no-store");
     next();
   });
@@ -86,6 +89,10 @@ export function createApp(pool: Pool, options: Options) {
     if (!req.session.csrf) req.session.csrf = randomBytes(32).toString("hex");
     res.locals.csrf = req.session.csrf;
     res.locals.user = req.session.user;
+    if (req.method === "GET" && req.session.notice?.path === req.path) {
+      res.locals.notice = req.session.notice.message;
+      delete req.session.notice;
+    }
     next();
   });
   app.use((req, res, next) => {
@@ -187,18 +194,21 @@ export function createApp(pool: Pool, options: Options) {
       return bad(res, "กรอกชื่อ ชื่อผู้ใช้ (3–80 ตัวอักษรภาษาอังกฤษ ตัวเลข จุด ขีด หรือขีดล่าง) และรหัสผ่านอย่างน้อย 8 ตัวอักษร ไม่เกิน 72 ไบต์");
     }
     await pool.query("INSERT INTO checkclass.users (name, username, password_hash, role) VALUES ($1, $2, $3, 'teacher')", [name, username, await bcrypt.hash(password, 12)]);
+    req.session.notice = { message: "เพิ่มผู้สอนเรียบร้อยแล้ว", path: "/admin" };
     res.redirect("/admin");
   });
   app.post("/admin/groups", requireUser, requireAdmin, async (req, res) => {
     const name = text(req.body.name);
     if (!name) return bad(res, "กรุณากรอกชื่อห้องหรือกลุ่มเรียนไม่เกิน 150 ตัวอักษร");
     await pool.query("INSERT INTO checkclass.groups (name) VALUES ($1)", [name]);
+    req.session.notice = { message: "เพิ่มกลุ่มเรียนเรียบร้อยแล้ว", path: "/admin" };
     res.redirect("/admin");
   });
   app.post("/admin/students", requireUser, requireAdmin, async (req, res) => {
     const name = text(req.body.name), code = text(req.body.student_code, 80), groupId = id(req.body.group_id);
     if (!name || !code || !groupId) return bad(res, "กรุณากรอกข้อมูลนักเรียนและเลือกกลุ่มเรียนให้ครบ");
     await pool.query("INSERT INTO checkclass.students (name, student_code, group_id) VALUES ($1, $2, $3)", [name, code, groupId]);
+    req.session.notice = { message: "เพิ่มนักเรียนหรือนักศึกษาเรียบร้อยแล้ว", path: "/admin" };
     res.redirect("/admin");
   });
   app.post("/admin/courses", requireUser, requireAdmin, async (req, res) => {
@@ -211,6 +221,7 @@ export function createApp(pool: Pool, options: Options) {
       [name, term, groupId, teacherId]
     );
     if (!result.rowCount) return bad(res, "ไม่พบกลุ่มเรียนหรือครูที่เลือก");
+    req.session.notice = { message: "สร้างรายวิชาเรียบร้อยแล้ว", path: "/" };
     res.redirect("/");
   });
   app.get("/courses/:id", requireUser, async (req, res) => {

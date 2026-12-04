@@ -1,11 +1,11 @@
 <%- include('partials/header', { title: 'รายวิชา' }) %>
-<section class="page-heading"><div><p class="eyebrow">ภาพรวมการสอน</p><h1>รายวิชาของคุณ</h1><p class="muted">เลือกวิชาเพื่อเช็คชื่อและดูประวัติการเข้าเรียน</p></div>
+<section class="page-heading"><div><p class="eyebrow">ภาพรวมการสอน</p><h1>รายวิชาของคุณ</h1><p class="muted">เลือกวิชาเพื่อเช็กชื่อและดูประวัติการเข้าเรียน</p></div>
 <% if (user.role === 'admin') { %><a class="button secondary" href="/admin">จัดการข้อมูล</a><% } %></section>
 <% if (passwordChanged) { %><div class="success" role="status">เปลี่ยนรหัสผ่านเรียบร้อยแล้ว</div><% } %>
 <div class="stat-grid"><article class="stat-card"><span>รายวิชาที่เข้าถึงได้</span><strong><%= courses.length %></strong><small>วิชา</small></article></div>
 <section class="section"><div class="section-title"><h2>รายการวิชา</h2><span class="muted"><%= courses.length %> รายการ</span></div>
-<% if (!courses.length) { %><div class="empty"><h3>ยังไม่มีรายวิชา</h3><p>ให้ผู้ดูแลเพิ่มกลุ่มเรียนและสร้างรายวิชาเพื่อเริ่มต้น</p><% if (user.role === 'admin') { %><a class="button secondary" href="/admin">ไปจัดการข้อมูล</a><% } %></div>
+<% if (!courses.length) { %><div class="empty"><h3>ยังไม่มีรายวิชา</h3><p><%= user.role === 'admin' ? 'เพิ่มผู้สอนและกลุ่มเรียน แล้วสร้างรายวิชาเพื่อเริ่มต้น' : 'ติดต่อผู้ดูแลเพื่อเพิ่มรายวิชาที่คุณสอน' %></p><% if (user.role === 'admin') { %><a class="button secondary" href="/admin">ไปจัดการข้อมูล</a><% } %></div>
 <% } else { %><div class="course-grid"><% courses.forEach(function(course) { %>
-  <article class="course-card"><div class="course-icon">▦</div><div><span class="tag"><%= course.term %></span><h3><%= course.name %></h3><p><%= course.group_name %> · <%= course.student_count %> คน</p><p>ผู้สอน: <%= course.teacher_name %></p></div><a class="card-link" href="/courses/<%= course.id %>">เปิดเช็คชื่อ <span aria-hidden="true">→</span></a></article>
+  <article class="course-card"><div class="course-card-top"><span class="course-icon" aria-hidden="true">▦</span><span class="tag"><%= course.term %></span></div><h3><%= course.name %></h3><dl class="course-details"><div><dt>กลุ่มเรียน</dt><dd><%= course.group_name %></dd></div><div><dt>ผู้สอน</dt><dd><%= course.teacher_name %></dd></div><div><dt>นักเรียน / นักศึกษา</dt><dd><%= course.student_count %> คน</dd></div></dl><a class="button primary card-action" href="/courses/<%= course.id %>" aria-label="เช็กชื่อวิชา <%= course.name %>">เช็กชื่อ <span aria-hidden="true">→</span></a></article>
 <% }) %></div><% } %></section>
 <%- include('partials/footer') %>

@@ -1,12 +1,12 @@
 <%- include('partials/header', { title: 'เข้าสู่ระบบ' }) %>
 <div class="login-layout">
-  <section class="intro"><p class="eyebrow">CHECKCLASS</p><h1>เช็คชื่อได้ง่าย<br>ในทุกคาบเรียน</h1><p>จัดการการเข้าเรียนและติดตามข้อมูลของแต่ละกลุ่มเรียนในที่เดียว</p></section>
+  <section class="intro"><p class="eyebrow">ยินดีต้อนรับสู่ CHECKCLASS</p><h1>เช็กชื่อได้ง่าย<br>ในทุกวันเรียน</h1><p>จัดการรายวิชา เช็กชื่อ และติดตามการเข้าเรียนของแต่ละกลุ่มได้ในที่เดียว</p></section>
   <section class="panel login-panel">
     <p class="eyebrow">ยินดีต้อนรับ</p><h2>เข้าสู่ระบบ</h2><p class="muted">สำหรับครู อาจารย์ และผู้ดูแลระบบ</p>
     <% if (error) { %><div class="alert" role="alert"><%= error %></div><% } %>
     <form method="post" action="/login" class="form-stack">
       <input type="hidden" name="_csrf" value="<%= csrf %>">
-      <label>ชื่อผู้ใช้<input name="username" autocomplete="username" required maxlength="80"></label>
+      <label>ชื่อผู้ใช้<input name="username" autocomplete="username" placeholder="กรอกชื่อผู้ใช้" required maxlength="80"></label>
       <label>รหัสผ่าน<input type="password" name="password" autocomplete="current-password" required maxlength="256"></label>
       <button class="primary" type="submit">เข้าสู่ระบบ</button>
     </form>

@@ -3,23 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#172554">
+  <meta name="theme-color" content="#253f60">
   <title><%= title %> · CheckClass</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
+<a class="skip-link" href="#main-content">ข้ามไปยังเนื้อหาหลัก</a>
 <header class="app-bar">
-  <a class="brand" href="/"> <span class="brand-mark">✓</span> CheckClass</a>
+  <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">✓</span><span>CheckClass<small>ระบบเช็กชื่อเข้าเรียน</small></span></a>
   <% if (user) { %>
-    <span class="user-name"><%= user.name %></span>
-    <form method="post" action="/logout"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="link-button" type="submit">ออกจากระบบ</button></form>
+    <div class="account"><span class="user-name"><%= user.name %></span>
+    <form method="post" action="/logout"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="link-button" type="submit">ออกจากระบบ</button></form></div>
   <% } %>
 </header>
 <% if (user) { %>
 <nav class="navigation" aria-label="เมนูหลัก">
-  <a href="/">รายวิชา</a>
-  <% if (user.role === 'admin') { %><a href="/admin">จัดการข้อมูล</a><% } %>
-  <a href="/password">เปลี่ยนรหัสผ่าน</a>
+  <a href="/" <%- currentPath === '/' || currentPath.startsWith('/courses/') ? 'aria-current="page"' : '' %>>รายวิชา</a>
+  <% if (user.role === 'admin') { %><a href="/admin" <%- currentPath.startsWith('/admin') ? 'aria-current="page"' : '' %>>จัดการข้อมูล</a><% } %>
+  <a href="/password" <%- currentPath === '/password' ? 'aria-current="page"' : '' %>>เปลี่ยนรหัสผ่าน</a>
 </nav>
 <% } %>
-<main class="container">
+<main class="container" id="main-content" tabindex="-1">
+<% if (notice) { %><div class="success" role="status"><%= notice %></div><% } %>

@@ -100,6 +100,53 @@ describe("attendance", () => {
     expect((await pool.query("SELECT name FROM checkclass.users WHERE username = 'teacher3'")).rows).toHaveLength(1);
   });
 
+  test("shows the current section and course information", async () => {
+    const teacher = await login("teacher1");
+    const home = await teacher.get("/").expect(200);
+    expect(home.text).toContain('href="/" aria-current="page"');
+    expect(home.text).toContain("Course A");
+    expect(home.text).toContain("Group A");
+    expect(home.text).toContain("Teacher One");
+    expect(home.text).toContain("2 คน");
+    expect(home.text).toContain('href="/courses/1"');
+    const course = await teacher.get("/courses/1?date=2026-12-01").expect(200);
+    expect(course.text).toContain('href="/" aria-current="page"');
+    const password = await teacher.get("/password").expect(200);
+    expect(password.text).toContain('href="/password" aria-current="page"');
+    expect(password.text).not.toContain('href="/admin"');
+  });
+
+  test("confirms successful administration changes once after redirect", async () => {
+    const admin = await login("admin");
+    const csrf = await token(admin, "/admin");
+    const group = await admin.post("/admin/groups").type("form").send({ _csrf: csrf, name: "Group C" }).expect(302);
+    expect(group.headers.location).toBe("/admin");
+    await admin.get("/favicon.ico").expect(404);
+    expect((await admin.get("/admin").expect(200)).text).toContain("เพิ่มกลุ่มเรียนเรียบร้อยแล้ว");
+    expect((await admin.get("/admin").expect(200)).text).not.toContain("เพิ่มกลุ่มเรียนเรียบร้อยแล้ว");
+    const groupId = String((await pool.query("SELECT id FROM checkclass.groups WHERE name = 'Group C'")).rows[0].id);
+    const cases = [
+      { url: "/admin/teachers", data: { name: "New Teacher", username: "teacher4", password: "password-for-test" }, destination: "/admin", message: "เพิ่มผู้สอนเรียบร้อยแล้ว" },
+      { url: "/admin/students", data: { name: "New Student", student_code: "S3", group_id: groupId }, destination: "/admin", message: "เพิ่มนักเรียนหรือนักศึกษาเรียบร้อยแล้ว" }
+    ];
+    for (const item of cases) {
+      const response = await admin.post(item.url).type("form").send({ _csrf: csrf, ...item.data }).expect(302);
+      expect(response.headers.location).toBe(item.destination);
+      const page = await admin.get(item.destination).expect(200);
+      expect(page.text).toContain(item.message);
+      expect((await admin.get(item.destination).expect(200)).text).not.toContain(item.message);
+    }
+    // pg-mem does not support the existing CROSS JOIN used by this insert.
+    const courseInsert = spyOn(pool, "query").mockResolvedValueOnce({ rows: [{ id: 1 }], rowCount: 1, command: "INSERT", oid: 0, fields: [] });
+    try {
+      await admin.post("/admin/courses").type("form").send({ _csrf: csrf, name: "New Course", term: "1/2569", group_id: groupId, teacher_id: "2" }).expect(302);
+      expect((await admin.get("/").expect(200)).text).toContain("สร้างรายวิชาเรียบร้อยแล้ว");
+      expect((await admin.get("/").expect(200)).text).not.toContain("สร้างรายวิชาเรียบร้อยแล้ว");
+    } finally {
+      courseInsert.mockRestore();
+    }
+  });
+
   test("validates complete attendance, records changes and requires a reason", async () => {
     const teacher = await login("teacher1");
     const csrf = await token(teacher, "/courses/1?date=2026-12-01");
