@@ -41,6 +41,12 @@ beforeAll(async () => {
 });
 
 describe("attendance", () => {
+  test("sets a secure session cookie behind a trusted HTTPS proxy", async () => {
+    const proxiedApp = createApp(pool, { secret: "test-secret-with-more-than-32-characters", secure: true, trustProxy: true, store: new session.MemoryStore() });
+    const response = await request(proxiedApp).get("/login").set("X-Forwarded-Proto", "https").expect(200);
+    expect(response.headers["set-cookie"]).toBeDefined();
+    expect(String(response.headers["set-cookie"])).toContain("Secure");
+  });
   test("serves the stylesheet at the Vercel public asset path", async () => {
     const response = await request(app).get("/static/style.css").expect(200);
     expect(response.headers["content-type"]).toContain("text/css");

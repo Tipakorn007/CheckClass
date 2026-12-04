@@ -59,6 +59,23 @@ export function createApp(pool: Pool, options: Options) {
     cookie: { httpOnly: true, sameSite: "lax", secure: options.secure, maxAge: 8 * 60 * 60 * 1000 }
   }));
   app.use((req, res, next) => {
+    if (req.method === "GET" && req.path === "/login" && !req.session.user) {
+      const requestSecure = req.secure;
+      const forwardedHttps = req.get("x-forwarded-proto")?.split(",")[0]?.trim() === "https";
+      res.on("finish", () => {
+        if (!res.getHeader("set-cookie")) {
+          console.error("Login session cookie missing", {
+            secureCookies: options.secure,
+            trustProxy: options.trustProxy,
+            requestSecure,
+            forwardedHttps
+          });
+        }
+      });
+    }
+    next();
+  });
+  app.use((req, res, next) => {
     if (!req.session.csrf) req.session.csrf = randomBytes(32).toString("hex");
     res.locals.csrf = req.session.csrf;
     res.locals.user = req.session.user;
