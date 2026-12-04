@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import bcrypt from "bcryptjs";
 import session from "express-session";
@@ -45,17 +45,29 @@ describe("attendance", () => {
     class FailingStore extends session.MemoryStore {
       fail = false;
       get(sid: string, callback: (error?: unknown, session?: session.SessionData | null) => void) {
-        if (this.fail) return callback(new Error("Session store unavailable"));
+        if (this.fail) return callback(Object.assign(new Error("Session store unavailable"), { code: "ENOTFOUND" }));
         return super.get(sid, callback);
       }
     }
-    const store = new FailingStore();
-    const testApp = createApp(pool, { secret: "test-secret-with-more-than-32-characters", secure: false, trustProxy: false, store });
-    const client = request.agent(testApp);
-    await client.get("/login").expect(200);
-    store.fail = true;
-    const response = await client.get("/login").expect(500);
-    expect(response.text).toContain("เกิดข้อผิดพลาดในระบบ");
+    const previousUrl = process.env.DATABASE_URL;
+    const logger = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      process.env.DATABASE_URL = "postgresql://test:secret@aws.pooler.supabase.com:6543/postgres";
+      const store = new FailingStore();
+      const testApp = createApp(pool, { secret: "test-secret-with-more-than-32-characters", secure: false, trustProxy: false, store });
+      const client = request.agent(testApp);
+      await client.get("/login").expect(200);
+      store.fail = true;
+      const response = await client.get("/login").expect(500);
+      expect(response.text).toContain("เกิดข้อผิดพลาดในระบบ");
+      const diagnostic = logger.mock.calls.find(call => call[0] === "Database DNS diagnostics");
+      expect(diagnostic?.[1]).toMatchObject({ pooler: true, port: "6543" });
+      expect(JSON.stringify(diagnostic)).not.toContain("secret");
+    } finally {
+      if (previousUrl === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = previousUrl;
+      logger.mockRestore();
+    }
   });
   test("sets a secure session cookie behind a trusted HTTPS proxy", async () => {
     const proxiedApp = createApp(pool, { secret: "test-secret-with-more-than-32-characters", secure: true, trustProxy: true, store: new session.MemoryStore() });

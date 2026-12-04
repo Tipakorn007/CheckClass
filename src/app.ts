@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { resolve } from "node:path";
 import bcrypt from "bcryptjs";
 import connectPgSimple from "connect-pg-simple";
@@ -298,6 +298,18 @@ export function createApp(pool: Pool, options: Options) {
   app.use((_req, res) => res.status(404).render("error", { message: "ไม่พบหน้าที่ต้องการ" }));
   app.use((error: unknown, _req: Request, res: Response, next: NextFunction) => {
     console.error(error);
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOTFOUND" && process.env.DATABASE_URL) {
+      try {
+        const url = new URL(process.env.DATABASE_URL);
+        console.error("Database DNS diagnostics", {
+          hostHash: createHash("sha256").update(url.hostname).digest("hex").slice(0, 12),
+          pooler: url.hostname.endsWith(".pooler.supabase.com"),
+          port: url.port
+        });
+      } catch {
+        console.error("Database DNS diagnostics: invalid DATABASE_URL");
+      }
+    }
     if (res.headersSent) return next(error);
     const code = typeof error === "object" && error !== null && "code" in error ? error.code : "";
     if (code === "23505") return res.status(409).render("error", { message: "ข้อมูลนี้มีอยู่แล้ว กรุณาตรวจสอบและลองใหม่" });
