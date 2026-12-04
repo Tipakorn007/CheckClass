@@ -4,5 +4,5 @@
     "rootDir": ".",
     "noEmit": true
   },
-  "include": ["server.ts", "src/**/*.ts"]
+  "include": ["api/**/*.ts", "src/**/*.ts"]
 }
