@@ -7,6 +7,7 @@ import { rateLimit } from "express-rate-limit";
 import session from "express-session";
 import helmet from "helmet";
 import type { Pool } from "pg";
+import { validPassword } from "./password.js";
 
 type User = { id: number; name: string; role: "admin" | "teacher" };
 declare module "express-session" {
@@ -47,11 +48,11 @@ export function createApp(pool: Pool, options: Options) {
   app.set("views", resolve("views"));
   app.disable("x-powered-by");
   app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], styleSrc: ["'self'"] } } }));
-  app.use("/static", express.static(resolve("public"), { maxAge: "1h" }));
+  app.use("/static", express.static(resolve("public", "static"), { maxAge: "1h" }));
   app.use(express.urlencoded({ extended: false, limit: "256kb" }));
   const PgStore = connectPgSimple(session);
   app.use(session({
-    store: options.store ?? new PgStore({ pool, createTableIfMissing: true }),
+    store: options.store ?? new PgStore({ pool, schemaName: "checkclass" }),
     secret: options.secret,
     resave: false,
     saveUninitialized: false,
@@ -88,7 +89,7 @@ export function createApp(pool: Pool, options: Options) {
     if (!courseId) return null;
     const result = await pool.query(
       `SELECT c.*, g.name AS group_name, u.name AS teacher_name
-       FROM courses c JOIN groups g ON g.id = c.group_id JOIN users u ON u.id = c.teacher_id
+       FROM checkclass.courses c JOIN checkclass.groups g ON g.id = c.group_id JOIN checkclass.users u ON u.id = c.teacher_id
        WHERE c.id = $1 AND ($2 = 'admin' OR c.teacher_id = $3)`,
       [courseId, req.session.user?.role, req.session.user?.id]
     );
@@ -102,7 +103,7 @@ export function createApp(pool: Pool, options: Options) {
   app.post("/login", rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: "draft-7", legacyHeaders: false }), async (req, res) => {
     const username = text(req.body.username, 80).toLowerCase();
     const password = typeof req.body.password === "string" && Buffer.byteLength(req.body.password) <= 72 ? req.body.password : "";
-    const result = await pool.query("SELECT id, name, role, password_hash FROM users WHERE username = $1", [username]);
+    const result = await pool.query("SELECT id, name, role, password_hash FROM checkclass.users WHERE username = $1", [username]);
     const row = result.rows[0];
     const matches = await bcrypt.compare(password, row?.password_hash ?? dummyHash);
     if (!row || !matches) {
@@ -124,15 +125,15 @@ export function createApp(pool: Pool, options: Options) {
   app.post("/password", requireUser, rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: "draft-7", legacyHeaders: false }), async (req, res) => {
     const current = typeof req.body.current_password === "string" ? req.body.current_password : "";
     const password = typeof req.body.new_password === "string" ? req.body.new_password : "";
-    if (password.length < 12 || Buffer.byteLength(password) > 72 || password !== req.body.confirm_password || Buffer.byteLength(current) > 72) {
-      return res.status(400).render("password", { error: "รหัสผ่านใหม่ต้องตรงกัน มีอย่างน้อย 12 ตัวอักษร และไม่เกิน 72 ไบต์" });
+    if (!validPassword(password) || password !== req.body.confirm_password || Buffer.byteLength(current) > 72) {
+      return res.status(400).render("password", { error: "รหัสผ่านใหม่ต้องตรงกัน มีอย่างน้อย 8 ตัวอักษร และไม่เกิน 72 ไบต์" });
     }
     const user = req.session.user!;
-    const result = await pool.query("SELECT password_hash FROM users WHERE id = $1", [user.id]);
+    const result = await pool.query("SELECT password_hash FROM checkclass.users WHERE id = $1", [user.id]);
     if (!result.rows[0] || !(await bcrypt.compare(current, result.rows[0].password_hash))) {
       return res.status(400).render("password", { error: "รหัสผ่านปัจจุบันไม่ถูกต้อง" });
     }
-    await pool.query("UPDATE users SET password_hash = $1 WHERE id = $2", [await bcrypt.hash(password, 12), user.id]);
+    await pool.query("UPDATE checkclass.users SET password_hash = $1 WHERE id = $2", [await bcrypt.hash(password, 12), user.id]);
     await new Promise<void>((resolvePromise, reject) => req.session.regenerate(error => error ? reject(error) : resolvePromise()));
     req.session.user = user;
     req.session.csrf = randomBytes(32).toString("hex");
@@ -142,8 +143,8 @@ export function createApp(pool: Pool, options: Options) {
     const result = await pool.query(
       `SELECT c.*, g.name AS group_name, u.name AS teacher_name,
        COALESCE(sc.student_count, 0) AS student_count
-       FROM courses c JOIN groups g ON g.id = c.group_id JOIN users u ON u.id = c.teacher_id
-       LEFT JOIN (SELECT group_id, COUNT(*) AS student_count FROM students GROUP BY group_id) sc ON sc.group_id = c.group_id
+       FROM checkclass.courses c JOIN checkclass.groups g ON g.id = c.group_id JOIN checkclass.users u ON u.id = c.teacher_id
+       LEFT JOIN (SELECT group_id, COUNT(*) AS student_count FROM checkclass.students GROUP BY group_id) sc ON sc.group_id = c.group_id
        WHERE ($1 = 'admin' OR c.teacher_id = $2) ORDER BY c.id DESC`,
       [req.session.user!.role, req.session.user!.id]
     );
@@ -151,39 +152,39 @@ export function createApp(pool: Pool, options: Options) {
   });
   app.get("/admin", requireUser, requireAdmin, async (_req, res) => {
     const [groups, teachers, students] = await Promise.all([
-      pool.query("SELECT * FROM groups ORDER BY name"),
-      pool.query("SELECT id, name, username FROM users WHERE role = 'teacher' ORDER BY name"),
-      pool.query("SELECT s.*, g.name AS group_name FROM students s JOIN groups g ON g.id = s.group_id ORDER BY g.name, s.student_code")
+      pool.query("SELECT * FROM checkclass.groups ORDER BY name"),
+      pool.query("SELECT id, name, username FROM checkclass.users WHERE role = 'teacher' ORDER BY name"),
+      pool.query("SELECT s.*, g.name AS group_name FROM checkclass.students s JOIN checkclass.groups g ON g.id = s.group_id ORDER BY g.name, s.student_code")
     ]);
     res.render("admin", { groups: groups.rows, teachers: teachers.rows, students: students.rows });
   });
   app.post("/admin/teachers", requireUser, requireAdmin, async (req, res) => {
     const name = text(req.body.name), username = text(req.body.username, 80).toLowerCase();
     const password = typeof req.body.password === "string" ? req.body.password : "";
-    if (!name || !/^[a-z0-9._-]{3,80}$/.test(username) || password.length < 12 || Buffer.byteLength(password) > 72) {
-      return bad(res, "กรอกชื่อ ชื่อผู้ใช้ (3–80 ตัวอักษรภาษาอังกฤษ ตัวเลข จุด ขีด หรือขีดล่าง) และรหัสผ่านอย่างน้อย 12 ตัวอักษร ไม่เกิน 72 ไบต์");
+    if (!name || !/^[a-z0-9._-]{3,80}$/.test(username) || !validPassword(password)) {
+      return bad(res, "กรอกชื่อ ชื่อผู้ใช้ (3–80 ตัวอักษรภาษาอังกฤษ ตัวเลข จุด ขีด หรือขีดล่าง) และรหัสผ่านอย่างน้อย 8 ตัวอักษร ไม่เกิน 72 ไบต์");
     }
-    await pool.query("INSERT INTO users (name, username, password_hash, role) VALUES ($1, $2, $3, 'teacher')", [name, username, await bcrypt.hash(password, 12)]);
+    await pool.query("INSERT INTO checkclass.users (name, username, password_hash, role) VALUES ($1, $2, $3, 'teacher')", [name, username, await bcrypt.hash(password, 12)]);
     res.redirect("/admin");
   });
   app.post("/admin/groups", requireUser, requireAdmin, async (req, res) => {
     const name = text(req.body.name);
     if (!name) return bad(res, "กรุณากรอกชื่อห้องหรือกลุ่มเรียนไม่เกิน 150 ตัวอักษร");
-    await pool.query("INSERT INTO groups (name) VALUES ($1)", [name]);
+    await pool.query("INSERT INTO checkclass.groups (name) VALUES ($1)", [name]);
     res.redirect("/admin");
   });
   app.post("/admin/students", requireUser, requireAdmin, async (req, res) => {
     const name = text(req.body.name), code = text(req.body.student_code, 80), groupId = id(req.body.group_id);
     if (!name || !code || !groupId) return bad(res, "กรุณากรอกข้อมูลนักเรียนและเลือกกลุ่มเรียนให้ครบ");
-    await pool.query("INSERT INTO students (name, student_code, group_id) VALUES ($1, $2, $3)", [name, code, groupId]);
+    await pool.query("INSERT INTO checkclass.students (name, student_code, group_id) VALUES ($1, $2, $3)", [name, code, groupId]);
     res.redirect("/admin");
   });
   app.post("/admin/courses", requireUser, requireAdmin, async (req, res) => {
     const name = text(req.body.name), term = text(req.body.term, 80), groupId = id(req.body.group_id), teacherId = id(req.body.teacher_id);
     if (!name || !term || !groupId || !teacherId) return bad(res, "กรุณากรอกข้อมูลวิชาให้ครบ");
     const result = await pool.query(
-      `INSERT INTO courses (name, term, group_id, teacher_id)
-       SELECT $1, $2, g.id, u.id FROM groups g CROSS JOIN users u
+      `INSERT INTO checkclass.courses (name, term, group_id, teacher_id)
+       SELECT $1, $2, g.id, u.id FROM checkclass.groups g CROSS JOIN checkclass.users u
        WHERE g.id = $3 AND u.id = $4 AND u.role = 'teacher' RETURNING id`,
       [name, term, groupId, teacherId]
     );
@@ -197,15 +198,15 @@ export function createApp(pool: Pool, options: Options) {
     if (!validDate(date)) return bad(res, "วันที่ไม่ถูกต้อง");
     const [students, summary, history] = await Promise.all([
       pool.query(
-        `SELECT s.*, a.status FROM students s LEFT JOIN attendance a ON a.student_id = s.id AND a.course_id = $1 AND a.attendance_date = $2
+        `SELECT s.*, a.status FROM checkclass.students s LEFT JOIN checkclass.attendance a ON a.student_id = s.id AND a.course_id = $1 AND a.attendance_date = $2
          WHERE s.group_id = $3 ORDER BY s.student_code`, [course.id, date, course.group_id]
       ),
       pool.query(
-        `SELECT status, COUNT(*) AS count FROM attendance WHERE course_id = $1 AND attendance_date = $2 GROUP BY status`, [course.id, date]
+        `SELECT status, COUNT(*) AS count FROM checkclass.attendance WHERE course_id = $1 AND attendance_date = $2 GROUP BY status`, [course.id, date]
       ),
       pool.query(
         `SELECT h.old_status, h.new_status, h.reason, h.changed_at, s.name AS student_name, u.name AS editor_name
-         FROM attendance_audit h JOIN students s ON s.id = h.student_id JOIN users u ON u.id = h.changed_by
+         FROM checkclass.attendance_audit h JOIN checkclass.students s ON s.id = h.student_id JOIN checkclass.users u ON u.id = h.changed_by
          WHERE h.course_id = $1 AND h.attendance_date = $2 AND h.old_status IS NOT NULL ORDER BY h.id DESC`,
         [course.id, date]
       )
@@ -221,9 +222,9 @@ export function createApp(pool: Pool, options: Options) {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      await client.query("SELECT id FROM courses WHERE id = $1 FOR UPDATE", [course.id]);
+      await client.query("SELECT id FROM checkclass.courses WHERE id = $1 FOR UPDATE", [course.id]);
       const students = await client.query(
-        `SELECT s.id, a.status FROM students s LEFT JOIN attendance a ON a.student_id = s.id AND a.course_id = $1 AND a.attendance_date = $2
+        `SELECT s.id, a.status FROM checkclass.students s LEFT JOIN checkclass.attendance a ON a.student_id = s.id AND a.course_id = $1 AND a.attendance_date = $2
          WHERE s.group_id = $3 ORDER BY s.id`, [course.id, date, course.group_id]
       );
       if (!students.rows.length || students.rows.some(row => !statuses.includes(req.body[`status_${row.id}`]))) {
@@ -238,14 +239,14 @@ export function createApp(pool: Pool, options: Options) {
         const status = req.body[`status_${student.id}`];
         if (student.status === status) continue;
         await client.query(
-          `INSERT INTO attendance (course_id, student_id, attendance_date, status, updated_by)
+          `INSERT INTO checkclass.attendance (course_id, student_id, attendance_date, status, updated_by)
            VALUES ($1, $2, $3, $4, $5)
            ON CONFLICT (course_id, student_id, attendance_date)
            DO UPDATE SET status = EXCLUDED.status, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
           [course.id, student.id, date, status, req.session.user!.id]
         );
         await client.query(
-          "INSERT INTO attendance_audit (course_id, student_id, attendance_date, old_status, new_status, reason, changed_by) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+          "INSERT INTO checkclass.attendance_audit (course_id, student_id, attendance_date, old_status, new_status, reason, changed_by) VALUES ($1, $2, $3, $4, $5, $6, $7)",
           [course.id, student.id, date, student.status, status, reason || null, req.session.user!.id]
         );
       }
@@ -263,7 +264,7 @@ export function createApp(pool: Pool, options: Options) {
     if (!course) return res.status(404).render("error", { message: "ไม่พบวิชาหรือคุณไม่มีสิทธิ์เข้าถึง" });
     const records = await pool.query(
       `SELECT to_char(a.attendance_date, 'YYYY-MM-DD') AS attendance_date, s.student_code, s.name, a.status
-       FROM attendance a JOIN students s ON s.id = a.student_id WHERE a.course_id = $1
+       FROM checkclass.attendance a JOIN checkclass.students s ON s.id = a.student_id WHERE a.course_id = $1
        ORDER BY a.attendance_date DESC, s.student_code`, [course.id]
     );
     const lines = [["วันที่", "รหัสนักเรียน", "ชื่อ", "สถานะ"].map(csvCell).join(",")];

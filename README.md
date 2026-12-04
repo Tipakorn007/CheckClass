@@ -12,7 +12,7 @@
 | `SESSION_SECRET` | สตริงสุ่มอย่างน้อย 32 ตัวอักษร ใช้ร่วมกันทุก instance |
 | `ADMIN_USERNAME` | ชื่อผู้ใช้ผู้ดูแลเริ่มต้น: a-z, 0-9, `.`, `_`, `-` จำนวน 3–80 ตัว |
 | `ADMIN_NAME` | ชื่อผู้ดูแลเริ่มต้น |
-| `ADMIN_PASSWORD` | รหัสผ่านผู้ดูแลเริ่มต้น อย่างน้อย 12 ตัวอักษรและไม่เกิน 72 ไบต์ |
+| `ADMIN_PASSWORD` | รหัสผ่านผู้ดูแลเริ่มต้น อย่างน้อย 8 ตัวอักษรและไม่เกิน 72 ไบต์ |
 | `NODE_ENV` | ตั้งเป็น `production` เมื่อใช้งานจริง เพื่อใช้ secure cookie |
 | `TRUST_PROXY` | ตั้งเป็น `1` เฉพาะเมื่อมี reverse proxy ที่เชื่อถือได้หนึ่งชั้น |
 | `PORT` | พอร์ตเว็บ ค่าเริ่มต้น 3000 |
@@ -27,7 +27,16 @@ bun run start
 
 เปิด `http://localhost:3000` สำหรับการพัฒนา (ไม่ตั้ง `NODE_ENV=production` หากไม่มี HTTPS) โดยใช้บัญชีผู้ดูแลที่ตั้งไว้ `bun run setup` ใช้เริ่มต้นฐานข้อมูลและสร้างผู้ดูแลเพียงครั้งแรก; หากชื่อผู้ใช้นั้นมีอยู่แล้วคำสั่งจะหยุดพร้อมแจ้งข้อผิดพลาด ไม่เปลี่ยนรหัสผ่านเดิม
 
-สำหรับ production ต้องใช้ HTTPS ตลอดทางผ่าน reverse proxy ที่เชื่อถือได้ ตั้ง `NODE_ENV=production` และ `TRUST_PROXY=1` เมื่อมี proxy หนึ่งชั้น จำกัดการเข้าถึง PostgreSQL สำรองและทดสอบการกู้คืนฐานข้อมูล รวมทั้งจัดเก็บ secrets แยกจาก source code ตาราง session จะถูกสร้างอัตโนมัติ ผู้ใช้ฐานข้อมูลจึงต้องมีสิทธิ์สร้างตาราง
+สำหรับ production ต้องใช้ HTTPS ตลอดทางผ่าน reverse proxy ที่เชื่อถือได้ ตั้ง `NODE_ENV=production` และ `TRUST_PROXY=1` เมื่อมี proxy หนึ่งชั้น จำกัดการเข้าถึง PostgreSQL สำรองและทดสอบการกู้คืนฐานข้อมูล รวมทั้งจัดเก็บ secrets แยกจาก source code คำสั่ง setup สร้างตาราง session ไว้ล่วงหน้า
+
+## Supabase และ Vercel
+
+- ใช้ URI แบบ **Transaction pooler** จาก Supabase เป็น `DATABASE_URL` ใช้ TLS และตรวจสอบการเข้ารหัสอักขระพิเศษในรหัสผ่านของ URI ตัวแอปใช้ parameterized query โดยไม่ใช้ named prepared statements ซึ่งไม่รองรับใน transaction mode
+- `bun run setup` ต้องรันจากเครื่องที่เข้าถึงฐานข้อมูลได้ก่อน deploy เพื่อสร้าง schema และบัญชีผู้ดูแล ตั้ง `DATABASE_URL`, `ADMIN_USERNAME`, `ADMIN_NAME`, `ADMIN_PASSWORD` ใน environment เฉพาะเครื่อง ห้าม commit หรือแชร์ค่าเหล่านี้
+- ตารางอยู่ใน schema `checkclass` แยกจาก `public` ห้ามเพิ่ม schema นี้ใน Exposed schemas ของ Supabase Data API และห้ามให้ `anon` หรือ `authenticated` เข้าถึง schema นี้ ตรวจสอบสิทธิ์จริงในโปรเจกต์ Supabase ก่อนนำข้อมูลจริงเข้า
+- ใน Vercel กำหนด `DATABASE_URL`, `SESSION_SECRET` และ `TRUST_PROXY=1` สำหรับ Production โดยใช้ฐานข้อมูลและ secret แยกจาก Preview เปิด HTTPS และตั้ง `NODE_ENV=production` หากยังไม่ได้ตั้ง ระบบใช้ Bun runtime บน Vercel ซึ่งยังเป็นเบตา
+- การจำกัดจำนวนครั้งเข้าสู่ระบบปัจจุบันเก็บในหน่วยความจำของแต่ละ instance เท่านั้น ไม่ครอบคลุมหลาย instance บน Vercel ต้องเพิ่ม rate limiting ที่แชร์กันหรือกำหนดกฎ Vercel Firewall ก่อนเปิดใช้จริง
+- การ deploy จาก GitHub ต้องอัปเดต repository ด้วยไฟล์ที่ปรับแล้ว และทดสอบ deploy, การเชื่อมต่อฐานข้อมูล, session, การเข้าสู่ระบบ และการเช็คชื่อในสภาพแวดล้อมจริงก่อนใช้งาน
 
 ## ขอบเขตรุ่นนี้
 

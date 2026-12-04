@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "bun --watch src/server.ts",
-    "build": "bunx --bun tsc",
+    "build": "bunx --bun tsc && bunx --bun tsc -p tsconfig.vercel.json",
     "start": "bun dist/server.js",
     "setup": "bun src/setup.ts",
     "test": "bun test"
