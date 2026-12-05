@@ -48,7 +48,12 @@ export function createApp(pool: Pool, options: Options) {
   app.set("view engine", "ejs");
   app.set("views", resolve("views"));
   app.disable("x-powered-by");
-  app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], styleSrc: ["'self'"] } } }));
+  app.use(helmet({ contentSecurityPolicy: { directives: {
+    defaultSrc: ["'self'"],
+    // IBM Plex Sans Thai is served from Google Fonts.
+    styleSrc: ["'self'", "https://fonts.googleapis.com"],
+    fontSrc: ["'self'", "https://fonts.gstatic.com"]
+  } } }));
   app.use("/static", express.static(resolve("public", "static"), { maxAge: "1h" }));
   app.use(express.urlencoded({ extended: false, limit: "256kb" }));
   app.use((req, res, next) => {
