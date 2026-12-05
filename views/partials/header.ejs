@@ -3,25 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#253f60">
+  <meta name="theme-color" content="#191c2e">
   <title><%= title %> · CheckClass</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <a class="skip-link" href="#main-content">ข้ามไปยังเนื้อหาหลัก</a>
-<header class="app-bar">
-  <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">✓</span><span>CheckClass<small>ระบบเช็กชื่อเข้าเรียน</small></span></a>
-  <% if (user) { %>
-    <div class="account"><span class="user-name"><%= user.name %></span>
-    <form method="post" action="/logout"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="link-button" type="submit">ออกจากระบบ</button></form></div>
-  <% } %>
-</header>
+<div class="shell<%= user ? '' : ' shell-anon' %>">
 <% if (user) { %>
-<nav class="navigation" aria-label="เมนูหลัก">
-  <a href="/" <%- currentPath === '/' || currentPath.startsWith('/courses/') ? 'aria-current="page"' : '' %>>รายวิชา</a>
-  <% if (user.role === 'admin') { %><a href="/admin" <%- currentPath.startsWith('/admin') ? 'aria-current="page"' : '' %>>จัดการข้อมูล</a><% } %>
-  <a href="/password" <%- currentPath === '/password' ? 'aria-current="page"' : '' %>>เปลี่ยนรหัสผ่าน</a>
-</nav>
+  <aside class="sidebar">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">✓</span><span class="brand-text">CheckClass<small>ระบบเช็กชื่อเข้าเรียน</small></span></a>
+    <nav class="side-nav" aria-label="เมนูหลัก">
+      <a href="/" <%- currentPath === '/' || currentPath.startsWith('/courses/') ? 'aria-current="page"' : '' %>><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6"/></svg></span>รายวิชา</a>
+      <% if (user.role === 'admin') { %><a href="/admin" <%- currentPath.startsWith('/admin') ? 'aria-current="page"' : '' %>><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19.5c0-2.8 2.5-5 5.5-5s5.5 2.2 5.5 5"/><path d="M16.5 6.5a3 3 0 0 1 0 5.6"/><path d="M17.5 14.8c1.8.5 3 2.1 3 4.2"/></svg></span>จัดการข้อมูล</a><% } %>
+      <a href="/password" <%- currentPath === '/password' ? 'aria-current="page"' : '' %>><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="3.5"/><path d="M11.5 12H21"/><path d="M18 12v3.5"/><path d="M15 12v2.5"/></svg></span>เปลี่ยนรหัสผ่าน</a>
+    </nav>
+    <div class="account">
+      <span class="avatar avatar-user" aria-hidden="true"><%= user.name.charAt(0) %></span>
+      <span class="account-text"><strong><%= user.name %></strong><small><%= user.role === 'admin' ? 'ผู้ดูแลระบบ' : 'ผู้สอน' %></small></span>
+      <form method="post" action="/logout"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="logout" type="submit" title="ออกจากระบบ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M9 8l-4 4 4 4"/><path d="M5 12h10"/></svg><span>ออกจากระบบ</span></button></form>
+    </div>
+  </aside>
 <% } %>
-<main class="container" id="main-content" tabindex="-1">
+  <div class="main">
+    <main class="container<%= user ? '' : ' container-anon' %>" id="main-content" tabindex="-1">
 <% if (notice) { %><div class="success" role="status"><%= notice %></div><% } %>
