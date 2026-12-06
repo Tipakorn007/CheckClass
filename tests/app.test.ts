@@ -168,6 +168,21 @@ describe("attendance", () => {
     const page = await teacher.get("/courses/1?date=2026-12-01").expect(200);
     expect(page.text).toContain("Correction");
   });
+  test("renders attendance summary from the selected students for the requested date", async () => {
+    const teacher = await login("teacher1");
+    const date = "2026-12-02";
+    const page = await teacher.get(`/courses/1?date=${date}`).expect(200);
+    expect(page.text).toContain('data-status-count="present">0</strong>');
+    expect(page.text).toContain('data-status-count="absent">0</strong>');
+    expect(page.text).toContain('src="/static/course.js"');
+    expect(page.text).not.toContain("มาทั้งหมด");
+    const csrf = await token(teacher, `/courses/1?date=${date}`);
+    await teacher.post("/courses/1/attendance").type("form").send({ _csrf: csrf, date, status_1: "leave", status_2: "leave" }).expect(302);
+    const saved = await teacher.get(`/courses/1?date=${date}`).expect(200);
+    expect(saved.text).toContain('data-status-count="leave">2</strong>');
+    expect(saved.text).toContain('data-status-count="present">0</strong>');
+    await teacher.get("/static/course.js").expect(200);
+  });
   test("escapes spreadsheet formulas in CSV output", async () => {
     await pool.query("UPDATE checkclass.students SET name = '=1+1' WHERE id = 1");
     const teacher = await login("teacher1");

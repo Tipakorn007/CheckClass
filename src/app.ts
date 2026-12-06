@@ -234,13 +234,10 @@ export function createApp(pool: Pool, options: Options) {
     if (!course) return res.status(404).render("error", { message: "ไม่พบวิชาหรือคุณไม่มีสิทธิ์เข้าถึง" });
     const date = typeof req.query.date === "string" ? req.query.date : new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
     if (!validDate(date)) return bad(res, "วันที่ไม่ถูกต้อง");
-    const [students, summary, history] = await Promise.all([
+    const [students, history] = await Promise.all([
       pool.query(
         `SELECT s.*, a.status FROM checkclass.students s LEFT JOIN checkclass.attendance a ON a.student_id = s.id AND a.course_id = $1 AND a.attendance_date = $2
          WHERE s.group_id = $3 ORDER BY s.student_code`, [course.id, date, course.group_id]
-      ),
-      pool.query(
-        `SELECT status, COUNT(*) AS count FROM checkclass.attendance WHERE course_id = $1 AND attendance_date = $2 GROUP BY status`, [course.id, date]
       ),
       pool.query(
         `SELECT h.old_status, h.new_status, h.reason, h.changed_at, s.name AS student_name, u.name AS editor_name
@@ -249,7 +246,7 @@ export function createApp(pool: Pool, options: Options) {
         [course.id, date]
       )
     ]);
-    res.render("course", { course, date, students: students.rows, summary: summary.rows, history: history.rows, saved: req.query.saved === "1" });
+    res.render("course", { course, date, students: students.rows, history: history.rows, saved: req.query.saved === "1" });
   });
   app.post("/courses/:id/attendance", requireUser, async (req, res) => {
     const course = await courseFor(req);

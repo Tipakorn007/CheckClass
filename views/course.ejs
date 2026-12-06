@@ -3,10 +3,10 @@
 <section class="page-heading"><div><p class="eyebrow">เช็กชื่อเข้าเรียน</p><h1><%= course.name %></h1><p class="muted"><%= course.group_name %> · <%= course.term %> · ผู้สอน <%= course.teacher_name %></p></div><a class="button secondary" href="/courses/<%= course.id %>/report.csv">↓ ส่งออกรายงาน CSV</a></section>
 <form method="get" class="date-form"><label>วันที่เรียน<input type="date" name="date" value="<%= date %>" required></label><button class="secondary">ดูข้อมูล</button></form>
 <% if (saved) { %><div class="success" role="status">บันทึกการเช็กชื่อเรียบร้อยแล้ว</div><% } %>
-<div class="stat-grid four"><% ['present', 'absent', 'late', 'leave'].forEach(function(status) { const item = summary.find(function(s) { return s.status === status }); %><article class="stat-card status-<%= status %>"><span><%= labels[status] %></span><strong><%= item ? item.count : 0 %></strong><small>คน</small></article><% }) %></div>
+<div class="stat-grid four"><% ['present', 'absent', 'late', 'leave'].forEach(function(status) { %><article class="stat-card status-<%= status %>"><span><%= labels[status] %></span><strong data-status-count="<%= status %>"><%= students.filter(function(student) { return student.status === status }).length %></strong><small>คน</small></article><% }) %></div>
 <section class="section"><div class="section-title"><div><h2>รายชื่อนักเรียน / นักศึกษา</h2><p class="muted">เลือกสถานะทุกคนก่อนบันทึก · <%= students.length %> คน</p></div></div>
 <% if (!students.length) { %><div class="empty"><h3>ยังไม่มีรายชื่อ</h3><p>ให้ผู้ดูแลเพิ่มนักเรียนหรือนักศึกษาในกลุ่มเรียนนี้ก่อน</p></div><% } else { %>
-<form method="post" action="/courses/<%= course.id %>/attendance">
+<form id="attendance-form" method="post" action="/courses/<%= course.id %>/attendance">
 <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="date" value="<%= date %>">
 <div class="student-list"><% students.forEach(function(student) { %><fieldset class="student-row"><legend class="sr-only">สถานะของ <%= student.name %></legend><div class="student-name"><span class="avatar" aria-hidden="true"><%= student.name.charAt(0) %></span><div><strong><%= student.name %></strong><small><%= student.student_code %></small></div></div><div class="status-options"><% ['present', 'absent', 'late', 'leave'].forEach(function(status) { %><label class="opt-<%= status %>"><input type="radio" name="status_<%= student.id %>" value="<%= status %>" <%= student.status === status ? 'checked' : '' %> required><span><%= labels[status] %></span></label><% }) %></div></fieldset><% }) %></div>
 <div class="save-panel"><label>เหตุผลในการแก้ไข <span class="muted">(จำเป็นเมื่อเปลี่ยนสถานะที่บันทึกแล้ว)</span><input name="reason" maxlength="500" placeholder="เช่น แก้ไขสถานะตามใบลา"></label><button class="primary">บันทึกการเช็กชื่อ</button></div>
@@ -16,4 +16,5 @@
 <div class="table-wrap" tabindex="0" role="region" aria-label="ประวัติการแก้ไข"><table><thead><tr><th scope="col">นักเรียน / นักศึกษา</th><th scope="col">การเปลี่ยนแปลง</th><th scope="col">เหตุผล</th><th scope="col">ผู้แก้ไข</th><th scope="col">เวลา</th></tr></thead><tbody>
 <% history.forEach(function(entry) { %><tr><td><%= entry.student_name %></td><td><% if (entry.old_status) { %><span class="badge badge-<%= entry.old_status %>"><%= labels[entry.old_status] %></span> <% } %>→ <span class="badge badge-<%= entry.new_status %>"><%= labels[entry.new_status] %></span></td><td><%= entry.reason %></td><td><%= entry.editor_name %></td><td><%= new Date(entry.changed_at).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' }) %></td></tr><% }) %>
 </tbody></table></div><% } %></section>
+<script src="/static/course.js" defer></script>
 <%- include('partials/footer') %>
